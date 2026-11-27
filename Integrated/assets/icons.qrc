@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/icons">
+    <file>microscope.png</file>
+  </qresource>
+</RCC>

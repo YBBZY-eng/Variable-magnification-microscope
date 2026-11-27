@@ -1,0 +1,72 @@
+cmake_minimum_required(VERSION 3.21)
+project(MicroscopeProject LANGUAGES CXX RC)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Widgets SerialPort Concurrent)
+if(NOT OpenCV_DIR AND EXISTS "D:/OpenCV/5.1.0/opencv/build/OpenCVConfig.cmake")
+ set(OpenCV_DIR "D:/OpenCV/5.1.0/opencv/build")
+endif()
+find_package(OpenCV 5.1.0 CONFIG REQUIRED COMPONENTS core imgproc imgcodecs features geometry)
+add_library(microscope_stitch STATIC scan/StitchEngine.cpp)
+target_link_libraries(microscope_stitch PUBLIC Qt6::Gui ${OpenCV_LIBS})
+target_include_directories(microscope_stitch PUBLIC ${OpenCV_INCLUDE_DIRS} .)
+target_compile_options(microscope_stitch PRIVATE /utf-8)
+add_executable(MicroscopeProject WIN32 assets/app.rc assets/icons.qrc src/main.cpp camera/CameraController.cpp camera/CameraController.h lens/LensController.cpp lens/LensController.h ui/MainWindow.cpp ui/MainWindow.h)
+target_compile_options(MicroscopeProject PRIVATE /utf-8)
+target_include_directories(MicroscopeProject PRIVATE . "D:/MVS/MVS/Development/Includes")
+target_link_libraries(MicroscopeProject PRIVATE microscope_stitch Qt6::Concurrent Qt6::Widgets Qt6::SerialPort "D:/MVS/MVS/Development/Libraries/win64/MvCameraControl.lib")
+enable_testing()
+add_executable(protocol_test tests/protocol_test.cpp lens/LensController.cpp lens/LensController.h)
+target_include_directories(protocol_test PRIVATE .)
+target_compile_options(protocol_test PRIVATE /utf-8)
+target_link_libraries(protocol_test PRIVATE Qt6::SerialPort)
+add_test(NAME protocol COMMAND protocol_test)
+add_executable(scan_plan_test tests/scan_plan_test.cpp)
+target_include_directories(scan_plan_test PRIVATE .)
+target_link_libraries(scan_plan_test PRIVATE Qt6::Core)
+target_compile_options(scan_plan_test PRIVATE /utf-8)
+add_test(NAME scan_plan COMMAND scan_plan_test)
+add_executable(scan_sequence_test tests/scan_sequence_test.cpp Motion/MotionWorker.h)
+target_include_directories(scan_sequence_test PRIVATE .)
+target_compile_options(scan_sequence_test PRIVATE /utf-8)
+target_link_libraries(scan_sequence_test PRIVATE Qt6::Core)
+add_test(NAME scan_sequence COMMAND scan_sequence_test)
+add_executable(stitch_test tests/stitch_test.cpp)
+target_compile_options(stitch_test PRIVATE /utf-8)
+target_link_libraries(stitch_test PRIVATE microscope_stitch Qt6::Widgets)
+add_test(NAME stitch COMMAND stitch_test "${OpenCV_DIR}/../sources/samples/data/graf1.png")
+set_tests_properties(stitch PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+
+target_sources(MicroscopeProject PRIVATE ui/ScanPanel.cpp ui/ScanPanel.h Motion/MotionWorker.h Motion/MotionController.h ui/MotionPanel.h)
+foreach(lib VMA300 ACT400LIB_x64 ACT888ConfigLIB)
+ add_custom_command(TARGET MicroscopeProject POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/SDK/${lib}.dll" "$<TARGET_FILE_DIR:MicroscopeProject>")
+endforeach()
+add_custom_command(TARGET MicroscopeProject POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/Config" "$<TARGET_FILE_DIR:MicroscopeProject>/config")
+add_custom_command(TARGET MicroscopeProject POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:opencv_world>" "$<TARGET_FILE_DIR:MicroscopeProject>")
+set_target_properties(MicroscopeProject PROPERTIES OUTPUT_NAME "MicroscopeXYZ")
+
+add_executable(work_zero_test tests/work_zero_test.cpp ui/MotionPanel.h Motion/MotionController.h Motion/MotionWorker.h)
+target_include_directories(work_zero_test PRIVATE .)
+target_compile_options(work_zero_test PRIVATE /utf-8)
+target_link_libraries(work_zero_test PRIVATE Qt6::Widgets)
+add_test(NAME work_zero COMMAND work_zero_test)
+set_tests_properties(work_zero PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+if(WIN32)
+ # All test executables share the same configuration-specific output directory.
+ set(test_bin "$<TARGET_FILE_DIR:stitch_test>")
+ add_custom_target(test_runtime
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${test_bin}/platforms"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+   "$<TARGET_FILE:Qt6::QWindowsIntegrationPlugin>" "$<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin>"
+   "${test_bin}/platforms"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+   "$<TARGET_FILE:Qt6::Widgets>" "$<TARGET_FILE:Qt6::Gui>" "$<TARGET_FILE:Qt6::Core>"
+   "$<TARGET_FILE:Qt6::SerialPort>" "$<TARGET_FILE:opencv_world>" "${test_bin}"
+  VERBATIM)
+ foreach(test_target protocol_test scan_plan_test scan_sequence_test stitch_test work_zero_test)
+  add_dependencies(${test_target} test_runtime)
+ endforeach()
+endif()
